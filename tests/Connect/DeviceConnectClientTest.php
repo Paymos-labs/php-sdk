@@ -184,3 +184,31 @@ function test_device_connect_poll_surfaces_the_server_reason()
         'A terminal connect error must carry the server description.'
     );
 }
+
+function test_device_connect_start_rejects_untrusted_verification_url_origins()
+{
+    $badUrls = array(
+        'http://app.paymos.io/connect/cms/verify?user_code=ABCD',
+        'https://evil.example/connect/cms/verify?user_code=ABCD',
+        'https://user:pass@app.paymos.io/connect/cms/verify?user_code=ABCD',
+        'https://app.paymos.io:8443/connect/cms/verify?user_code=ABCD',
+        'https://app.paymos.io/connect/cms/verify#frag',
+        'javascript:alert(1)',
+    );
+    foreach ($badUrls as $badUrl) {
+        $transport = new MockTransport(array(new HttpResponse(200, json_encode(array(
+            'device_code' => 'device-secret',
+            'user_code' => 'ABCD-EFGH',
+            'verification_uri_complete' => $badUrl,
+            'expires_in' => 600,
+        )), array())));
+        $client = new DeviceConnectClient('https://app.paymos.io', $transport);
+        $threw = false;
+        try {
+            $client->start('woocommerce', 'https://shop.example/');
+        } catch (\RuntimeException $exception) {
+            $threw = true;
+        }
+        assertTrueValue($threw, 'Untrusted verification_uri_complete must fail closed: ' . $badUrl);
+    }
+}

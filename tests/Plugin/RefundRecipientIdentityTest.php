@@ -65,3 +65,19 @@ function test_refund_recipient_ton_identity_fails_closed_without_weakening_other
     assertTrueValue(RefundRecipientIdentity::same(ton_refund_recipient_fixture('TAddress', 'TRC20'), ton_refund_recipient_fixture('TAddress', 'TRC20')), 'Other networks retain exact comparison.');
     assertFalseValue(RefundRecipientIdentity::same(ton_refund_recipient_fixture('TAddress', 'TRC20'), ton_refund_recipient_fixture('taddress', 'TRC20')), 'Other-network casing does not become equivalent.');
 }
+
+function test_refund_recipient_canonical_key_unifies_ton_forms_and_rejects_mainnet_test_only()
+{
+    $raw = '0:ca6e321c7cce9ecedf0a8ca2492ec8592494aa5fb5ce0387dff96ef6af982a3e';
+    $uq = 'UQDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPuwA';
+    $test = '0QDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPleK';
+
+    $rawKey = RefundRecipientIdentity::canonicalKey(ton_refund_recipient_fixture($raw, 'TON', false));
+    $uqKey = RefundRecipientIdentity::canonicalKey(ton_refund_recipient_fixture($uq, 'TON', false));
+    assertSameValue('live|TON|0:ca6e321c7cce9ecedf0a8ca2492ec8592494aa5fb5ce0387dff96ef6af982a3e', $rawKey, 'Canonical TON key must encode environment, network, workchain, and hex account.');
+    assertSameValue($rawKey, $uqKey, 'Raw and user-friendly TON addresses must produce the identical canonical key.');
+    assertSameValue(null, RefundRecipientIdentity::canonicalKey(ton_refund_recipient_fixture($test, 'TON', false)), 'Test-only TON address must fail closed on live mainnet.');
+    assertTrueValue(is_string(RefundRecipientIdentity::canonicalKey(ton_refund_recipient_fixture($test, 'TON_TESTNET', false))), 'TON_TESTNET must allow test-only address.');
+    assertSameValue(null, RefundRecipientIdentity::canonicalKey(ton_refund_recipient_fixture($raw, 'ton', false)), 'Non-canonical TON casing must fail closed.');
+    assertSameValue('live|TRC20|TAddress', RefundRecipientIdentity::canonicalKey(ton_refund_recipient_fixture('TAddress', 'TRC20', false)), 'Non-TON networks must keep exact address key.');
+}

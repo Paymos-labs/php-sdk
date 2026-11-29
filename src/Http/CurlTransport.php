@@ -19,7 +19,7 @@ final class CurlTransport implements TransportInterface
 
         $timeoutMs = max(100, (int) round((float) $timeoutSeconds * 1000.0));
 
-        curl_setopt_array($curl, array(
+        $options = array(
             CURLOPT_CUSTOMREQUEST => strtoupper((string) $method),
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT_MS => $timeoutMs,
@@ -38,10 +38,16 @@ final class CurlTransport implements TransportInterface
             // header to a different path, breaking the signature and leaking the
             // credential. Treat a redirect as the response it is.
             CURLOPT_FOLLOWLOCATION => false,
-            // Only ever speak HTTPS, even if a redirect or typo points elsewhere.
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
-            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
-        ));
+        );
+        // Only ever speak HTTPS, even if a redirect or typo points elsewhere.
+        if (defined('CURLOPT_PROTOCOLS_STR') && defined('CURLOPT_REDIR_PROTOCOLS_STR')) {
+            $options[CURLOPT_PROTOCOLS_STR] = 'https';
+            $options[CURLOPT_REDIR_PROTOCOLS_STR] = 'https';
+        } else {
+            $options[CURLOPT_PROTOCOLS] = CURLPROTO_HTTPS;
+            $options[CURLOPT_REDIR_PROTOCOLS] = CURLPROTO_HTTPS;
+        }
+        curl_setopt_array($curl, $options);
 
         if ($body !== '') {
             curl_setopt($curl, CURLOPT_POSTFIELDS, $body);

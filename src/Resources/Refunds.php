@@ -75,6 +75,9 @@ final class Refunds extends BaseResource
                 $seen[$cursor] = true;
             }
             $page = $this->listPage($filters);
+            if (!isset($page['items']) || !is_array($page['items'])) {
+                throw new \RuntimeException('Paymos API returned a malformed refunds page.');
+            }
             foreach ($page['items'] as $item) {
                 yield $item;
             }

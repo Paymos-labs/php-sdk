@@ -9,31 +9,41 @@ final class RefundRecipientIdentity
 {
     public static function same(VerifiedRefund $pinned, VerifiedRefund $observed): bool
     {
-        $network = $pinned->network();
-        $environment = $pinned->environment();
-        if ($network !== $observed->network() || $environment !== $observed->environment()
-            || !in_array($environment, array('live', 'sandbox'), true)) {
-            return false;
+        $left = self::canonicalKey($pinned);
+        $right = self::canonicalKey($observed);
+        return $left !== null && $right !== null && $left === $right;
+    }
+
+    /**
+     * Canonical recipient key bound to environment + network, decoding TON raw/base64 addresses
+     * to (workchain, account) and rejecting test_only addresses on live mainnet TON.
+     */
+    public static function canonicalKey(VerifiedRefund $refund): ?string
+    {
+        $network = $refund->network();
+        $environment = $refund->environment();
+        if (!in_array($environment, array('live', 'sandbox'), true)) {
+            return null;
         }
 
         if ($network !== 'TON' && $network !== 'TON_TESTNET') {
             // Unknown spellings of a TON network cannot bypass TON validation.
             if (strcasecmp($network, 'TON') === 0 || strcasecmp($network, 'TON_TESTNET') === 0) {
-                return false;
+                return null;
             }
-            return $pinned->recipient() === $observed->recipient();
+            $recipient = $refund->recipient();
+            return $recipient === '' ? null : $environment . '|' . $network . '|' . $recipient;
         }
 
-        $left = self::decodeTon($pinned->recipient());
-        $right = self::decodeTon($observed->recipient());
-        if ($left === null || $right === null) {
-            return false;
+        $decoded = self::decodeTon($refund->recipient());
+        if ($decoded === null) {
+            return null;
         }
         // A marked test-only address is never valid on the live mainnet path.
-        if ($network === 'TON' && $environment === 'live' && ($left['test_only'] || $right['test_only'])) {
-            return false;
+        if ($network === 'TON' && $environment === 'live' && $decoded['test_only']) {
+            return null;
         }
-        return $left['workchain'] === $right['workchain'] && $left['account'] === $right['account'];
+        return $environment . '|' . $network . '|' . $decoded['workchain'] . ':' . bin2hex($decoded['account']);
     }
 
     /** @return array{workchain:int, account:string, test_only:bool}|null */

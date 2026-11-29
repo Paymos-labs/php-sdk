@@ -37,7 +37,23 @@ final class NativeProjectionResult
 
     public static function fromStorage(array $data): self
     {
-        return new self($data['kind'], $data['mode'], $data['nativeId'], $data['nativeAmountMinor'],
-            $data['nativeCurrency'], $data['cryptoObservationAmount'], $data['cryptoAsset'], $data['reason']);
+        if (!isset($data['kind'], $data['mode']) || !is_string($data['kind']) || !is_string($data['mode'])) {
+            throw new \InvalidArgumentException('Invalid native projection result.');
+        }
+        foreach (array('nativeId', 'nativeAmountMinor', 'nativeCurrency', 'cryptoObservationAmount', 'cryptoAsset', 'reason') as $optional) {
+            if (array_key_exists($optional, $data) && $data[$optional] !== null && !is_string($data[$optional])) {
+                throw new \InvalidArgumentException('Invalid native projection result.');
+            }
+        }
+        return new self(
+            $data['kind'],
+            $data['mode'],
+            $data['nativeId'] ?? null,
+            $data['nativeAmountMinor'] ?? null,
+            $data['nativeCurrency'] ?? null,
+            $data['cryptoObservationAmount'] ?? null,
+            $data['cryptoAsset'] ?? null,
+            $data['reason'] ?? null
+        );
     }
 }

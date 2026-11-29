@@ -1,5 +1,7 @@
 # Paymos PHP SDK — stablecoin payments client for PHP
 
+**English** | [简体中文](README.zh-CN.md) | [Русский](README.ru.md) | [Español](README.es.md) | [Deutsch](README.de.md) | [Türkçe](README.tr.md)
+
 Official PHP SDK (`1.11.0`, `Paymos\Version::VERSION`) for the Paymos Merchant API. Accept USDT (11 chains: Tron, Ethereum, BSC, Polygon, Arbitrum, Optimism, TON, Avalanche, Solana, NEAR, Plasma) and USDC (10 chains: Ethereum, BSC, Polygon, Arbitrum, Optimism, Base, Avalanche, Solana, NEAR, Sui) — native settlement, no auto-conversion.
 
 Give each customer a static wallet — one permanent deposit address per network that never changes — and read every confirmed deposit from a resumable feed.
@@ -12,6 +14,10 @@ This is the same SDK the [WooCommerce](https://github.com/paymos-labs/woocommerc
 
 [![PHP 7.4+](https://img.shields.io/badge/PHP-7.4%2B-777bb4)](https://www.php.net/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue)](LICENSE)
+
+[![Watch: Paymos API Quickstart in 10 Minutes — Sandbox to Signed Webhooks](https://i.ytimg.com/vi/aHQfHszuRBo/maxresdefault.jpg)](https://www.youtube.com/watch?v=aHQfHszuRBo)
+
+> **Video walkthrough (1:22, subtitles in 6 languages):** [Watch on YouTube](https://www.youtube.com/watch?v=aHQfHszuRBo)
 
 ---
 

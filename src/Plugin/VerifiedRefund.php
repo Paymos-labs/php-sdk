@@ -41,7 +41,8 @@ final class VerifiedRefund
     /** Restore only the store's previously verified snapshot; coordinator still performs fresh GETs. */
     public static function fromStorage(array $data): self
     {
-        if (!isset($data['checked_at'], $data['project_id']) || !is_string($data['checked_at'])) {
+        if (!isset($data['checked_at'], $data['project_id'], $data['invoice_id'], $data['is_test'])
+            || !is_string($data['checked_at'])) {
             throw new \UnexpectedValueException('Incomplete stored refund evidence.');
         }
         return self::fromApi($data, array('invoice_id' => $data['invoice_id'],

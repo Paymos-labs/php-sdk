@@ -252,3 +252,45 @@ function test_refunds_create_counts_utf16_code_units_for_external_order_id()
     }
     assertSameValue(2, count($transport->requests()), 'Over-limit keys do not trigger HTTP.');
 }
+
+function test_refunds_iterator_and_storage_hydrators_fail_closed_without_php_warnings()
+{
+    $warnings = array();
+    set_error_handler(static function ($errno, $errstr) use (&$warnings) {
+        $warnings[] = $errstr;
+        return true;
+    }, E_ALL);
+    try {
+        $client = refund_test_client(array(refund_test_response(array('next_cursor' => null))));
+        $threwIterate = false;
+        try {
+            iterator_to_array($client->refunds()->iterate());
+        } catch (RuntimeException $error) {
+            $threwIterate = true;
+        }
+        assertTrueValue($threwIterate, 'Refunds::iterate must throw when items key is missing.');
+
+        $threwVerified = false;
+        try {
+            \Paymos\Plugin\VerifiedRefund::fromStorage(array('checked_at' => '2026-11-29T00:00:00Z', 'project_id' => 'prj_1'));
+        } catch (UnexpectedValueException $error) {
+            $threwVerified = true;
+        }
+        assertTrueValue($threwVerified, 'VerifiedRefund::fromStorage must reject incomplete payload without warnings.');
+
+        $threwProjection = false;
+        try {
+            \Paymos\Plugin\NativeProjectionResult::fromStorage(array());
+        } catch (InvalidArgumentException $error) {
+            $threwProjection = true;
+        }
+        assertTrueValue($threwProjection, 'NativeProjectionResult::fromStorage must reject incomplete payload without warnings.');
+
+        $minimal = \Paymos\Plugin\NativeProjectionResult::fromStorage(array('kind' => 'absent', 'mode' => 'full'));
+        assertSameValue('absent', $minimal->kind(), 'NativeProjectionResult::fromStorage defaults omitted nullable fields cleanly.');
+        assertSameValue(null, $minimal->nativeId(), 'Omitted nativeId defaults to null.');
+    } finally {
+        restore_error_handler();
+    }
+    assertSameValue(array(), $warnings, 'No PHP warnings may be emitted when rejecting malformed refund pages or storage payloads.');
+}

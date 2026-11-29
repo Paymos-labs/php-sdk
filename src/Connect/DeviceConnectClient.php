@@ -71,7 +71,10 @@ final class DeviceConnectClient
             }
         }
 
-        $verificationUrl = (string) $payload['verification_uri_complete'];
+        $verificationUrl = trim((string) $payload['verification_uri_complete']);
+        if (!$this->isTrustedVerificationUrl($verificationUrl)) {
+            throw new \RuntimeException('Paymos returned an untrusted verification URL.');
+        }
         $separator = strpos($verificationUrl, '?') === false ? '?' : '&';
         $verificationUrl .= $separator
             . 'cms=' . rawurlencode($cms)
@@ -182,6 +185,27 @@ final class DeviceConnectClient
             throw new \InvalidArgumentException('Paymos Connect base URL is invalid.');
         }
         return $value;
+    }
+
+    private function isTrustedVerificationUrl($value)
+    {
+        if (preg_match('/[\x00-\x1f\x7f]/', $value) === 1 || !$this->isHttpsUrl($value)) {
+            return false;
+        }
+        $parts = parse_url($value);
+        $base = parse_url($this->connectBaseUrl);
+        if (!is_array($parts) || !is_array($base)
+            || isset($parts['user']) || isset($parts['pass']) || isset($parts['fragment'])) {
+            return false;
+        }
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        $baseHost = strtolower((string) ($base['host'] ?? ''));
+        if ($host === '' || $host !== $baseHost) {
+            return false;
+        }
+        $port = isset($parts['port']) ? (int) $parts['port'] : 443;
+        $basePort = isset($base['port']) ? (int) $base['port'] : 443;
+        return $port === $basePort;
     }
 
     private function isHttpsUrl($value)
