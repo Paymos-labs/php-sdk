@@ -8,6 +8,10 @@ The public release history also lives at [paymos.io/changelog](https://paymos.io
 
 ## [Unreleased]
 
+## [1.13.2] - 2026-11-30
+
+- fix(plugins): harden all 12 CMS plugins, SDKs, and WordPress live CI gate to 10/10
+
 ## [1.13.1] - 2026-11-29
 
 - fix(wordpress): harden WooCommerce 11.3, EDD 3.7.3, GiveWP 4.20, and PHP SDK for WP 7.2 and PHP 8.6

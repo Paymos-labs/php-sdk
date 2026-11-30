@@ -21,6 +21,15 @@ function test_external_cash_observation_records_cash_without_inventing_a_native_
     $full = ExternalRefundObservation::fold(null, external_cash_fixture(array('mode' => 'full', 'amount' => '120')), 'order:42');
     assertSameValue('refund_unbound_full_draft_missing', $full['review_reason'], 'Full cash cannot fabricate a native full draft.');
     assertFalseValue(ExternalRefundObservation::needsNote($full), 'Full remains explicit review.');
+    // Once a store projects an external full refund and pins its native marker in note_id,
+    // re-observing the completed refund must stay clean, while a status rewind must flag cash_rewound.
+    $full['note_id'] = 'native-full-9';
+    $full['review_reason'] = null;
+    $reobserved = ExternalRefundObservation::fold($full, external_cash_fixture(array('mode' => 'full', 'amount' => '120')), 'order:42');
+    assertSameValue(null, $reobserved['review_reason'], 'Re-observing a projected completed external full refund must not regress into review.');
+    assertSameValue('native-full-9', $reobserved['note_id'], 'Projected full refund retains its native marker.');
+    $rewound = ExternalRefundObservation::fold($reobserved, external_cash_fixture(array('mode' => 'full', 'amount' => '120', 'status' => 'signed')), 'order:42');
+    assertSameValue('cash_rewound', $rewound['review_reason'], 'Rewound projected full refund must flag cash_rewound.');
 }
 
 function test_external_cash_observation_reorg_and_recompletion_preserve_the_one_note_marker()

@@ -32,8 +32,13 @@ final class ExternalRefundObservation
             }
         }
         $note = $old['note_id'] ?? null;
-        $reason = $refund->mode() === RefundStates::FULL ? 'refund_unbound_full_draft_missing'
-            : ($refund->status() === 'completed' ? null : ($note !== null ? 'cash_rewound' : 'refund_unbound_pending'));
+        if ($refund->mode() === RefundStates::FULL) {
+            $reason = $note === null
+                ? 'refund_unbound_full_draft_missing'
+                : ($refund->status() === 'completed' ? null : 'cash_rewound');
+        } else {
+            $reason = $refund->status() === 'completed' ? null : ($note !== null ? 'cash_rewound' : 'refund_unbound_pending');
+        }
         return array('payment_key' => $paymentKey, 'observation' => $refund->toArray(), 'note_id' => $note,
             'review_reason' => $reason);
     }
