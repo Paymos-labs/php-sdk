@@ -317,3 +317,48 @@ function test_invoices_create_strips_retired_product_image_keys_without_mutating
     }
     assertSameValue($originalSnapshot, json_encode($payload), 'Caller payload array must remain unmutated.');
 }
+
+function test_wordpress_transport_rejects_http_urls_by_default()
+{
+    $transport = new Paymos\Http\WordPressTransport();
+    $threw = false;
+    try {
+        $transport->request('POST', 'http://api.paymos.io/v1/invoices', array(), '{}', 10);
+    } catch (\InvalidArgumentException $e) {
+        $threw = strpos($e->getMessage(), 'HTTPS') !== false;
+    }
+    assertTrueValue($threw, 'WordPressTransport must reject http:// URLs by default.');
+
+    $testTransport = new Paymos\Http\WordPressTransport(true);
+    $passedSchemeGuard = false;
+    try {
+        $testTransport->request('GET', 'http://127.0.0.1:8080/v1/time', array(), '', 10);
+    } catch (\RuntimeException $e) {
+        $passedSchemeGuard = true;
+    }
+    assertTrueValue($passedSchemeGuard, 'Explicit allowInsecureHttpForTests flag should pass scheme guard for local http tests.');
+}
+
+function test_invoices_list_all_rejects_non_adjacent_cursor_cycle()
+{
+    $transport = new MockTransport(array(
+        new HttpResponse(200, '{"items":[{"invoice_id":"inv_1"}],"next_cursor":"cur_a"}', array()),
+        new HttpResponse(200, '{"items":[{"invoice_id":"inv_2"}],"next_cursor":"cur_b"}', array()),
+        new HttpResponse(200, '{"items":[{"invoice_id":"inv_3"}],"next_cursor":"cur_a"}', array()),
+    ));
+    $client = new Client(
+        new ClientConfig('pk_test_key', 'sk_test_secret', 'https://api.paymos.io', 30),
+        $transport,
+        static function () { return 1709000000; }
+    );
+
+    $threw = false;
+    try {
+        foreach ($client->invoices()->iterate(array(), 10) as $_) {
+        }
+    } catch (\RuntimeException $e) {
+        $threw = strpos($e->getMessage(), 'pagination cursor') !== false;
+    }
+    assertTrueValue($threw, 'Invoices::listAll must reject A -> B -> A cursor cycles.');
+    assertSameValue(3, count($transport->requests()), 'Cursor cycle must fail before re-requesting repeated cursor.');
+}

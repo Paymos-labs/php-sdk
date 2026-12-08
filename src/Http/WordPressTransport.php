@@ -10,8 +10,21 @@ namespace Paymos\Http;
  */
 final class WordPressTransport implements TransportInterface
 {
+    /** @var bool */
+    private $allowInsecureHttpForTests;
+
+    public function __construct($allowInsecureHttpForTests = false)
+    {
+        $this->allowInsecureHttpForTests = (bool) $allowInsecureHttpForTests;
+    }
+
     public function request($method, $url, array $headers, $body, $timeoutSeconds)
     {
+        $scheme = strtolower((string) parse_url((string) $url, PHP_URL_SCHEME));
+        if ($scheme !== 'https' && !($this->allowInsecureHttpForTests && $scheme === 'http')) {
+            throw new \InvalidArgumentException('WordPressTransport requires an HTTPS URL.');
+        }
+
         if (!function_exists('wp_safe_remote_request')) {
             throw new \RuntimeException('The WordPress HTTP API is unavailable.');
         }

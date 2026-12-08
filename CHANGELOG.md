@@ -8,6 +8,10 @@ The public release history also lives at [paymos.io/changelog](https://paymos.io
 
 ## [Unreleased]
 
+## [1.13.3] - 2026-12-08
+
+- fix(wave4b1): connect poll recovery, SDK redirect/HTTPS/cursor-cycle guards, release provenance & ops docs (BUG-1180, BUG-1215, BUG-1216, BUG-1226)
+
 ## [1.13.2] - 2026-11-30
 
 - fix(plugins): harden all 12 CMS plugins, SDKs, and WordPress live CI gate to 10/10

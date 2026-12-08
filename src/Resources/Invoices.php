@@ -96,6 +96,10 @@ final class Invoices extends BaseResource
             throw new \InvalidArgumentException('cursor must be a string.');
         }
         $cursor = isset($filters['cursor']) ? $filters['cursor'] : null;
+        $seen = array();
+        if ($cursor !== null && $cursor !== '') {
+            $seen[$cursor] = true;
+        }
         for ($pageNumber = 0; $pageNumber < $maxPages; $pageNumber++) {
             if ($cursor === null) {
                 unset($filters['cursor']);
@@ -114,9 +118,10 @@ final class Invoices extends BaseResource
             if ($next === null) {
                 return;
             }
-            if ($next === $cursor) {
+            if (isset($seen[$next])) {
                 throw new \RuntimeException('Paymos API returned the same pagination cursor twice.');
             }
+            $seen[$next] = true;
             $cursor = $next;
         }
     }
