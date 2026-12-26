@@ -250,11 +250,28 @@ final class RefundCopy
         ],
     ];
 
+    /**
+     * Maps a store locale (BCP 47 tag, POSIX name or WHMCS language) to a shipped catalogue.
+     * The Chinese catalogue is Simplified, so Traditional Chinese stores get English.
+     */
     public static function locale(string $locale): string
     {
         $value = strtolower(str_replace('_', '-', trim($locale)));
+        if (
+            $value === 'zh-hant'
+            || str_starts_with($value, 'zh-hant-')
+            || $value === 'zh-tw'
+            || $value === 'zh-hk'
+            || $value === 'zh-mo'
+        ) {
+            return 'en';
+        }
         $aliases = ['english' => 'en', 'russian' => 'ru', 'german' => 'de', 'spanish' => 'es', 'turkish' => 'tr', 'chinese' => 'zh'];
-        $value = $aliases[$value] ?? explode('-', $value)[0];
+        if (isset($aliases[$value])) {
+            $value = $aliases[$value];
+        } elseif (!isset(self::MESSAGES[$value])) {
+            $value = explode('-', $value)[0];
+        }
         return isset(self::MESSAGES[$value]) ? $value : 'en';
     }
 

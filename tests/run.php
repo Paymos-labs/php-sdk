@@ -32,6 +32,7 @@ $tests = array(
     __DIR__ . '/Plugin/ExternalRefundObservationTest.php',
     __DIR__ . '/Plugin/RefundRecipientIdentityTest.php',
     __DIR__ . '/Plugin/RefundDiscoveryTest.php',
+    __DIR__ . '/Plugin/RefundCopyTest.php',
     __DIR__ . '/Connect/DeviceConnectClientTest.php',
     __DIR__ . '/IdempotencyKeyTest.php',
     __DIR__ . '/ClientConfigTest.php',

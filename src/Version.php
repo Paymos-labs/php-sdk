@@ -6,5 +6,5 @@ namespace Paymos;
 
 final class Version
 {
-    public const VERSION = '1.13.3';
+    public const VERSION = '1.13.4';
 }

@@ -8,6 +8,10 @@ The public release history also lives at [paymos.io/changelog](https://paymos.io
 
 ## [Unreleased]
 
+## [1.13.4] - 2026-12-26
+
+- fix(php-sdk): show refund labels in English on Traditional Chinese stores
+
 ## [1.13.3] - 2026-12-08
 
 - fix(wave4b1): connect poll recovery, SDK redirect/HTTPS/cursor-cycle guards, release provenance & ops docs (BUG-1180, BUG-1215, BUG-1216, BUG-1226)
