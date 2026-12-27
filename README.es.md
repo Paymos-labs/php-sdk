@@ -84,6 +84,27 @@ Cada entrada representa el saldo total de una moneda sumado a través de todas l
 
 ---
 
+## Catálogo, tipos de cambio y métodos de pago
+
+Consulta el catálogo público de activos, los tipos de cambio vigentes y la configuración de cobro de un proyecto antes de crear una factura:
+
+```php
+// Catálogo público de activos y redes — GET /v1/catalog (sin clave API ni cabeceras HMAC)
+$catalog = $client->catalog()->get();
+
+// Tipos de cambio cripto-fiat — GET /v1/rates (clave pk_ o rk_)
+$rates = $client->rates()->get(array(
+    'currency' => array('USDT', 'USDC'),
+    'fiat'     => array('USD', 'EUR'),
+));
+
+// Métodos de pago del proyecto y payment_window_seconds — GET /v1/projects/{project_id}/payment-methods (clave pk_)
+$methods = $client->projects()->paymentMethods('prj_xxxxxxxxxxxx');
+echo $methods['payment_window_seconds'] . PHP_EOL;
+```
+
+---
+
 ## Facturas
 
 ### Crear una factura denominada en moneda fiat
@@ -250,20 +271,53 @@ $client->invoices()->simulatePayment('inv_xxxxxxxxxxxx', 'paid');
 
 ## Retiros
 
+### Opciones y estimación de comisión
+
+Usa una clave Payout (`rk_test_...` o `rk_live_...`) para consultar redes disponibles, mínimos, comisiones, límites de la cuenta y una estimación sin estado (destino `warm`/`cold`) antes de enviar un retiro:
+
+```php
+$options = $client->withdrawals()->options();
+// $options['items']: redes disponibles/pausadas, min_amount, fee, cold_destination_fee
+// $options['limits']['whitelist_required']: indica si la lista blanca de direcciones está activa
+
+$estimate = $client->withdrawals()->estimate(array(
+    'currency'            => 'USDT',
+    'network'             => 'TRC20',
+    'destination_address' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7',
+    'amount'              => '50.00',
+));
+// $estimate['fee'], $estimate['destination_state'] ("warm" | "cold" | "unknown"),
+// $estimate['total_debit'], $estimate['blockers']
+```
+
 ### Crear un retiro
 
 ```php
-$wd = $client->withdrawals()->create(array(
-    'destination_address' => 'TRX...whitelisted...address',
-    'network'             => 'tron',
-    'currency'            => 'USDT',
-    'amount'              => '50.00',
-    'external_order_id'   => 'payout_2026_05_01_001',
-));
-echo $wd['withdrawal_id'];  // "wdr_..."
+use Paymos\Exception\ConflictException;
+
+try {
+    $wd = $client->withdrawals()->create(array(
+        'destination_address' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7',
+        'network'             => 'TRC20',
+        'currency'            => 'USDT',
+        'amount'              => '50.00',
+        'external_order_id'   => 'payout_2026_05_01_001',
+        'max_fee'             => '2.00', // límite máximo de comisión opcional
+    ));
+    echo $wd['withdrawal_id'];  // "wdr_..."
+} catch (ConflictException $e) {
+    if ($e->errorCode() === 'withdrawal_fee_exceeded') {
+        // $e->actualFee(), $e->maxFee()
+    } elseif ($e->errorCode() === 'withdrawal_idempotency_conflict') {
+        // $e->existingWithdrawalId(), $e->conflictingFields()
+    }
+    throw $e;
+}
 ```
 
-La dirección de destino ya debe figurar en la lista blanca del comercio (`/balance`); en caso contrario el servidor devuelve `403 whitelist_required`.
+Los retiros requieren una clave Payout (`rk_test_...` o `rk_live_...`). Mientras la lista blanca opcional de **Balance** (`/balance`) esté desactivada y la clave Payout tenga una lista de IP permitidas configurada, puedes retirar a cualquier dirección válida; una vez activada la lista blanca, la dirección de destino debe estar incluida previamente o el servidor devolverá `403 whitelist_required`.
+
+El parámetro opcional `max_fee` rechaza el retiro con `409 withdrawal_fee_exceeded` (`$e->actualFee()`, `$e->maxFee()`) si la comisión real supera ese tope. Repetir `external_order_id` con los mismos parámetros devuelve HTTP `200` con `Idempotent-Replayed: true`; cambiar parámetros bajo el mismo `external_order_id` lanza `ConflictException` (`409 withdrawal_idempotency_conflict`) con `$e->existingWithdrawalId()` y `$e->conflictingFields()`.
 
 ### Obtener / cancelar / simular
 
@@ -278,6 +332,8 @@ $client->withdrawals()->simulateCompletion('wdr_xxxxxxxxxxxx');
 
 ### Listar retiros
 
+Los elementos del listado incluyen los campos opcionales `tx_hash` y `explorer_url` una vez difundida la transacción:
+
 ```php
 $page = $client->withdrawals()->listPage(array(
     'status' => array('created', 'pending_review'),
@@ -285,7 +341,7 @@ $page = $client->withdrawals()->listPage(array(
 ));
 
 foreach ($client->withdrawals()->iterate(array('status' => array('completed')), 10) as $withdrawal) {
-    echo $withdrawal['withdrawal_id'] . PHP_EOL;
+    echo $withdrawal['withdrawal_id'] . ' ' . ($withdrawal['tx_hash'] ?? '') . ' ' . ($withdrawal['explorer_url'] ?? '') . PHP_EOL;
 }
 ```
 
@@ -361,7 +417,7 @@ $client->paymentChannels()->simulateDeposit('pc_xxxxxxxxxxxx', array(
 
 ## Idempotencia
 
-`invoices.create` y `withdrawals.create` utilizan `external_order_id` como clave de idempotencia; `paymentChannels.create` utiliza (`project_id`, `external_id`) del mismo modo. Llamar de nuevo al mismo endpoint con el mismo `external_order_id` devuelve el recurso existente en lugar de crear un duplicado. Usa `IdempotencyKey::externalOrderId('prefix')` para generar una clave basada en UUID v4:
+`invoices.create` y `withdrawals.create` utilizan `external_order_id` como clave de idempotencia; `paymentChannels.create` utiliza (`project_id`, `external_id`) del mismo modo. Repetir `withdrawals.create` con el mismo `external_order_id` y parámetros idénticos devuelve HTTP `200` con `Idempotent-Replayed: true` y el retiro existente; si los parámetros difieren, el servidor responde `409 withdrawal_idempotency_conflict` (`$e->existingWithdrawalId()`, `$e->conflictingFields()`). Usa `IdempotencyKey::externalOrderId('prefix')` para generar una clave basada en UUID v4:
 
 ```php
 use Paymos\IdempotencyKey;

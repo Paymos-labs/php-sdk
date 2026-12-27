@@ -9,9 +9,12 @@ use Paymos\Http\RetryPolicy;
 use Paymos\Http\RetryingTransport;
 use Paymos\Http\TransportInterface;
 use Paymos\Resources\Balances;
+use Paymos\Resources\Catalog;
 use Paymos\Resources\Invoices;
 use Paymos\Resources\PaymentChannelDeposits;
 use Paymos\Resources\PaymentChannels;
+use Paymos\Resources\Projects;
+use Paymos\Resources\Rates;
 use Paymos\Resources\Refunds;
 use Paymos\Resources\System;
 use Paymos\Resources\Withdrawals;
@@ -70,5 +73,20 @@ final class Client
     public function system()
     {
         return new System($this->config, $this->transport, $this->clock);
+    }
+
+    public function catalog(): Catalog
+    {
+        return new Catalog($this->config, $this->transport, $this->clock);
+    }
+
+    public function rates(): Rates
+    {
+        return new Rates($this->config, $this->transport, $this->clock);
+    }
+
+    public function projects(): Projects
+    {
+        return new Projects($this->config, $this->transport, $this->clock);
     }
 }

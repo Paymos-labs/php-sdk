@@ -18,6 +18,7 @@ $tests = array(
     __DIR__ . '/Resources/PaymentChannelsResourceTest.php',
     __DIR__ . '/Resources/BalancesResourceTest.php',
     __DIR__ . '/Resources/SystemResourceTest.php',
+    __DIR__ . '/DiscoveryAndPayoutControlsTest.php',
     __DIR__ . '/Exception/ApiExceptionTest.php',
     __DIR__ . '/Plugin/StatusMapperTest.php',
     __DIR__ . '/Plugin/InvoicePresentationTest.php',

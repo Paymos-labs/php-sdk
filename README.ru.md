@@ -84,6 +84,27 @@ foreach ($balances as $b) {
 
 ---
 
+## Каталог, курсы и методы оплаты
+
+Перед созданием счёта можно получить публичный каталог активов, актуальные курсы и настройки конкретного проекта:
+
+```php
+// Публичный каталог активов и сетей — GET /v1/catalog (без API-ключа и HMAC-заголовков)
+$catalog = $client->catalog()->get();
+
+// Курсы к фиатным валютам — GET /v1/rates (ключ pk_ или rk_)
+$rates = $client->rates()->get(array(
+    'currency' => array('USDT', 'USDC'),
+    'fiat'     => array('USD', 'EUR'),
+));
+
+// Методы оплаты проекта и payment_window_seconds — GET /v1/projects/{project_id}/payment-methods (ключ pk_)
+$methods = $client->projects()->paymentMethods('prj_xxxxxxxxxxxx');
+echo $methods['payment_window_seconds'] . PHP_EOL;
+```
+
+---
+
 ## Счета
 
 ### Создать счёт в фиатной валюте
@@ -250,20 +271,53 @@ $client->invoices()->simulatePayment('inv_xxxxxxxxxxxx', 'paid');
 
 ## Выводы
 
+### Параметры вывода и предварительный расчёт
+
+С ключом выплат (`rk_test_...` или `rk_live_...`) проверьте доступные сети, минимумы, комиссии, лимиты аккаунта и оценку адреса (`warm`/`cold`) до создания вывода:
+
+```php
+$options = $client->withdrawals()->options();
+// $options['items'] — доступные и приостановленные сети, min_amount, fee, cold_destination_fee
+// $options['limits']['whitelist_required'] — включён ли белый список адресов
+
+$estimate = $client->withdrawals()->estimate(array(
+    'currency'            => 'USDT',
+    'network'             => 'TRC20',
+    'destination_address' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7',
+    'amount'              => '50.00',
+));
+// $estimate['fee'], $estimate['destination_state'] ("warm" | "cold" | "unknown"),
+// $estimate['total_debit'], $estimate['blockers']
+```
+
 ### Создать вывод
 
 ```php
-$wd = $client->withdrawals()->create(array(
-    'destination_address' => 'TRX...whitelisted...address',
-    'network'             => 'tron',
-    'currency'            => 'USDT',
-    'amount'              => '50.00',
-    'external_order_id'   => 'payout_2026_05_01_001',
-));
-echo $wd['withdrawal_id'];  // "wdr_..."
+use Paymos\Exception\ConflictException;
+
+try {
+    $wd = $client->withdrawals()->create(array(
+        'destination_address' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7',
+        'network'             => 'TRC20',
+        'currency'            => 'USDT',
+        'amount'              => '50.00',
+        'external_order_id'   => 'payout_2026_05_01_001',
+        'max_fee'             => '2.00', // необязательный потолок комиссии
+    ));
+    echo $wd['withdrawal_id'];  // "wdr_..."
+} catch (ConflictException $e) {
+    if ($e->errorCode() === 'withdrawal_fee_exceeded') {
+        // $e->actualFee(), $e->maxFee()
+    } elseif ($e->errorCode() === 'withdrawal_idempotency_conflict') {
+        // $e->existingWithdrawalId(), $e->conflictingFields()
+    }
+    throw $e;
+}
 ```
 
-Адрес получателя должен быть заранее добавлен в белый список мерчанта (`/balance`) — иначе сервер вернёт `403 whitelist_required`.
+Для выводов нужен ключ выплат (`rk_test_...` или `rk_live_...`). Если необязательный белый список адресов в разделе **Баланс** (`/balance`) выключен, а для ключа выплат настроен список разрешённых IP, средства можно отправлять на любой корректный адрес. Когда белый список включён, адрес должен быть добавлен в него заранее — иначе сервер вернёт `403 whitelist_required`.
+
+Поле `max_fee` защищает от скачка комиссии: если текущая комиссия сети выше лимита, сервер вернёт `409 withdrawal_fee_exceeded` с полями `$e->actualFee()` и `$e->maxFee()`. Повтор с тем же `external_order_id` и совпадающими параметрами вернёт HTTP `200` с заголовком `Idempotent-Replayed: true`; если параметры разошлись, SDK выбросит `ConflictException` (`409 withdrawal_idempotency_conflict`) с `$e->existingWithdrawalId()` и `$e->conflictingFields()`.
 
 ### Получить / отменить / симулировать
 
@@ -278,6 +332,8 @@ $client->withdrawals()->simulateCompletion('wdr_xxxxxxxxxxxx');
 
 ### Список выводов
 
+После отправки транзакции в сеть элементы списка содержат необязательные поля `tx_hash` и `explorer_url`:
+
 ```php
 $page = $client->withdrawals()->listPage(array(
     'status' => array('created', 'pending_review'),
@@ -285,7 +341,7 @@ $page = $client->withdrawals()->listPage(array(
 ));
 
 foreach ($client->withdrawals()->iterate(array('status' => array('completed')), 10) as $withdrawal) {
-    echo $withdrawal['withdrawal_id'] . PHP_EOL;
+    echo $withdrawal['withdrawal_id'] . ' ' . ($withdrawal['tx_hash'] ?? '') . ' ' . ($withdrawal['explorer_url'] ?? '') . PHP_EOL;
 }
 ```
 
@@ -361,7 +417,7 @@ $client->paymentChannels()->simulateDeposit('pc_xxxxxxxxxxxx', array(
 
 ## Идемпотентность
 
-Методы `invoices.create` и `withdrawals.create` используют поле `external_order_id` как ключ идемпотентности; `paymentChannels.create` так же использует пару (`project_id`, `external_id`). Повторный вызов того же эндпоинта с прежним `external_order_id` вернёт существующий ресурс, а не создаст дубль. Для генерации ключа на базе UUID v4 используйте `IdempotencyKey::externalOrderId('prefix')`:
+Методы `invoices.create` и `withdrawals.create` используют поле `external_order_id` как ключ идемпотентности; `paymentChannels.create` так же использует пару (`project_id`, `external_id`). Повтор `withdrawals.create` с тем же `external_order_id` и совпадающими параметрами вернёт HTTP `200` с заголовком `Idempotent-Replayed: true` и существующий вывод; при расхождении параметров сервер ответит `409 withdrawal_idempotency_conflict` (`$e->existingWithdrawalId()`, `$e->conflictingFields()`). Для генерации ключа на базе UUID v4 используйте `IdempotencyKey::externalOrderId('prefix')`:
 
 ```php
 use Paymos\IdempotencyKey;

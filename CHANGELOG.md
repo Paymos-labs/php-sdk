@@ -8,6 +8,10 @@ The public release history also lives at [paymos.io/changelog](https://paymos.io
 
 ## [Unreleased]
 
+## [1.14.0] - 2026-12-27
+
+- feat(merchant-api): add discovery, rates, payout estimate/controls, project payment window, SDK/MCP/docs/Elsa parity
+
 ## [1.13.4] - 2026-12-26
 
 - fix(php-sdk): show refund labels in English on Traditional Chinese stores

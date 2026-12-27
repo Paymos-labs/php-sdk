@@ -14,12 +14,72 @@ final class Withdrawals extends BaseResource
     );
 
     /**
+     * List effective withdrawal currency/network pairs, minimums, fees, and limits for this Payout key.
+     *
+     * @return array
+     */
+    public function options(): array
+    {
+        return $this->requestJson('GET', self::PATH . '/options', null);
+    }
+
+    /**
+     * Statelessly estimate fee, destination state, total debit, and blockers for a withdrawal.
+     *
+     * @param array $payload
+     * @return array
+     */
+    public function estimate(array $payload): array
+    {
+        return $this->requestJson('POST', self::PATH . '/estimate', self::sanitizeEstimatePayload($payload));
+    }
+
+    /**
      * @param array $payload
      * @return array
      */
     public function create(array $payload)
     {
-        return $this->requestJson('POST', self::PATH, $payload);
+        return $this->requestJson('POST', self::PATH, self::sanitizeCreatePayload($payload));
+    }
+
+    /**
+     * Omit null optional max_fee and guard against float money values without mutating caller data.
+     *
+     * @param array $payload
+     * @return array
+     */
+    private static function sanitizeCreatePayload(array $payload): array
+    {
+        if (array_key_exists('max_fee', $payload)) {
+            if ($payload['max_fee'] === null) {
+                unset($payload['max_fee']);
+            } elseif (!is_string($payload['max_fee'])) {
+                throw new \InvalidArgumentException('Withdrawal max_fee must be a decimal string.');
+            }
+        }
+
+        return $payload;
+    }
+
+    /**
+     * Omit null optional estimate fields and ensure amount is a decimal string when supplied.
+     *
+     * @param array $payload
+     * @return array
+     */
+    private static function sanitizeEstimatePayload(array $payload): array
+    {
+        foreach (array('destination_address', 'amount') as $optionalKey) {
+            if (array_key_exists($optionalKey, $payload) && $payload[$optionalKey] === null) {
+                unset($payload[$optionalKey]);
+            }
+        }
+        if (isset($payload['amount']) && !is_string($payload['amount'])) {
+            throw new \InvalidArgumentException('Withdrawal estimate amount must be a decimal string.');
+        }
+
+        return $payload;
     }
 
     /**

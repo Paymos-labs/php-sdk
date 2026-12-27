@@ -84,6 +84,27 @@ foreach ($balances as $b) {
 
 ---
 
+## 目录查询、汇率与项目支付方式
+
+创建账单前，可查询公开资产目录、实时汇率以及项目的收银台配置：
+
+```php
+// 公开资产与网络目录 — GET /v1/catalog（无需 API 密钥或 HMAC 请求头）
+$catalog = $client->catalog()->get();
+
+// 实时加密资产对法币汇率 — GET /v1/rates（支持 pk_ 或 rk_ 密钥）
+$rates = $client->rates()->get(array(
+    'currency' => array('USDT', 'USDC'),
+    'fiat'     => array('USD', 'EUR'),
+));
+
+// 项目支付方式与 payment_window_seconds — GET /v1/projects/{project_id}/payment-methods（需要 pk_ 密钥）
+$methods = $client->projects()->paymentMethods('prj_xxxxxxxxxxxx');
+echo $methods['payment_window_seconds'] . PHP_EOL;
+```
+
+---
+
 ## 账单
 
 ### 创建法币计价账单
@@ -250,20 +271,53 @@ $client->invoices()->simulatePayment('inv_xxxxxxxxxxxx', 'paid');
 
 ## 提现
 
+### 提现选项与费用预估
+
+发起提现前，使用出款密钥（`rk_test_...` 或 `rk_live_...`）查询可用网络、最低提现额、手续费、账户限额以及目标地址的 `warm`/`cold` 无状态预估：
+
+```php
+$options = $client->withdrawals()->options();
+// $options['items']：可用/暂停的网络、min_amount、fee、cold_destination_fee
+// $options['limits']['whitelist_required']：是否已开启提现地址白名单
+
+$estimate = $client->withdrawals()->estimate(array(
+    'currency'            => 'USDT',
+    'network'             => 'TRC20',
+    'destination_address' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7',
+    'amount'              => '50.00',
+));
+// $estimate['fee']、$estimate['destination_state']（"warm" | "cold" | "unknown"）、
+// $estimate['total_debit']、$estimate['blockers']
+```
+
 ### 创建提现
 
 ```php
-$wd = $client->withdrawals()->create(array(
-    'destination_address' => 'TRX...whitelisted...address',
-    'network'             => 'tron',
-    'currency'            => 'USDT',
-    'amount'              => '50.00',
-    'external_order_id'   => 'payout_2026_05_01_001',
-));
-echo $wd['withdrawal_id'];  // "wdr_..."
+use Paymos\Exception\ConflictException;
+
+try {
+    $wd = $client->withdrawals()->create(array(
+        'destination_address' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7',
+        'network'             => 'TRC20',
+        'currency'            => 'USDT',
+        'amount'              => '50.00',
+        'external_order_id'   => 'payout_2026_05_01_001',
+        'max_fee'             => '2.00', // 可选手续费上限
+    ));
+    echo $wd['withdrawal_id'];  // "wdr_..."
+} catch (ConflictException $e) {
+    if ($e->errorCode() === 'withdrawal_fee_exceeded') {
+        // $e->actualFee(), $e->maxFee()
+    } elseif ($e->errorCode() === 'withdrawal_idempotency_conflict') {
+        // $e->existingWithdrawalId(), $e->conflictingFields()
+    }
+    throw $e;
+}
 ```
 
-目标地址必须已预先加入商户白名单（`/balance`），否则服务端将返回 `403 whitelist_required`。
+提现必须使用出款密钥（`rk_test_...` 或 `rk_live_...`）。当 **余额**（`/balance`）页的可选提现白名单关闭且出款密钥已配置 IP 白名单时，可向任意有效地址出款；开启地址白名单后，目标地址须已在白名单中，否则服务端返回 `403 whitelist_required`。
+
+传入可选的 `max_fee` 可防止网络手续费超出预期——若实时费用更高，接口返回 `409 withdrawal_fee_exceeded`（可通过 `$e->actualFee()` 与 `$e->maxFee()` 读取）。使用相同 `external_order_id` 且参数完全一致重试时返回 HTTP `200` 与 `Idempotent-Replayed: true`；若参数不一致则抛出 `ConflictException`（`409 withdrawal_idempotency_conflict`），可通过 `$e->existingWithdrawalId()` 与 `$e->conflictingFields()` 获取冲突详情。
 
 ### 查询 / 取消 / 模拟完成
 
@@ -278,6 +332,8 @@ $client->withdrawals()->simulateCompletion('wdr_xxxxxxxxxxxx');
 
 ### 查询提现列表
 
+交易广播上链后，列表条目同样包含可选字段 `tx_hash` 与 `explorer_url`：
+
 ```php
 $page = $client->withdrawals()->listPage(array(
     'status' => array('created', 'pending_review'),
@@ -285,7 +341,7 @@ $page = $client->withdrawals()->listPage(array(
 ));
 
 foreach ($client->withdrawals()->iterate(array('status' => array('completed')), 10) as $withdrawal) {
-    echo $withdrawal['withdrawal_id'] . PHP_EOL;
+    echo $withdrawal['withdrawal_id'] . ' ' . ($withdrawal['tx_hash'] ?? '') . ' ' . ($withdrawal['explorer_url'] ?? '') . PHP_EOL;
 }
 ```
 
@@ -361,7 +417,7 @@ $client->paymentChannels()->simulateDeposit('pc_xxxxxxxxxxxx', array(
 
 ## 幂等性
 
-`invoices.create` 和 `withdrawals.create` 使用请求中的 `external_order_id` 作为幂等键；`paymentChannels.create` 以相同方式使用（`project_id`, `external_id`）。使用相同的 `external_order_id` 再次调用同一接口会返回已存在的资源，而不会重复创建。可使用 `IdempotencyKey::externalOrderId('prefix')` 生成基于 UUID-v4 的幂等键：
+`invoices.create` 和 `withdrawals.create` 使用请求中的 `external_order_id` 作为幂等键；`paymentChannels.create` 以相同方式使用（`project_id`, `external_id`）。对 `withdrawals.create` 使用相同 `external_order_id` 且参数完全一致重试时，接口返回 HTTP `200`、`Idempotent-Replayed: true` 响应头以及原提现记录；若参数不一致，则抛出 `ConflictException`（`409 withdrawal_idempotency_conflict`，附带 `$e->existingWithdrawalId()` 与 `$e->conflictingFields()`）。可使用 `IdempotencyKey::externalOrderId('prefix')` 生成基于 UUID-v4 的幂等键：
 
 ```php
 use Paymos\IdempotencyKey;

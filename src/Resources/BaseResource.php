@@ -34,11 +34,12 @@ abstract class BaseResource
      * @param string $path
      * @param array|null $payload
      * @param string $query
+     * @param bool $authenticated
      * @return array
      *
      * @throws ApiException
      */
-    protected function requestJson($method, $path, ?array $payload = null, $query = '')
+    protected function requestJson($method, $path, ?array $payload = null, $query = '', $authenticated = true)
     {
         $body = $payload === null ? '' : json_encode($payload, JSON_UNESCAPED_SLASHES);
         if ($body === false) {
@@ -51,7 +52,19 @@ abstract class BaseResource
         // signature on any request that carries query parameters.
         $signedQuery = $query === '' ? '' : '?' . ltrim((string) $query, '?');
 
-        $headerFactory = function () use ($method, $path, $signedQuery, $body) {
+        $headerFactory = function () use ($method, $path, $signedQuery, $body, $authenticated) {
+            if (!$authenticated) {
+                $headers = array(
+                    'Accept' => 'application/json',
+                    'User-Agent' => 'paymos-php/' . Version::VERSION,
+                );
+                if ($body !== '') {
+                    $headers['Content-Type'] = 'application/json';
+                }
+
+                return $headers;
+            }
+
             $timestamp = (string) call_user_func($this->clock);
             return array(
                 'Authorization' => RequestSigner::authorizationHeader(

@@ -62,6 +62,18 @@ class ApiException extends \RuntimeException
     /** Top-level "detail" (human-readable description), or null. @var string|null */
     private $detail;
 
+    /** Actual fee returned on 409 withdrawal_fee_exceeded, or null. @var string|null */
+    private $actualFee;
+
+    /** Caller max_fee ceiling returned on 409 withdrawal_fee_exceeded, or null. @var string|null */
+    private $maxFee;
+
+    /** Existing withdrawal ID returned on 409 withdrawal_idempotency_conflict, or null. @var string|null */
+    private $existingWithdrawalId;
+
+    /** Conflicting field names returned on 409 withdrawal_idempotency_conflict. @var string[] */
+    private $conflictingFields = array();
+
     /** Response headers (lowercased keys), or empty. @var array<string, string> */
     private $headers = array();
 
@@ -90,6 +102,22 @@ class ApiException extends \RuntimeException
             }
             if (isset($decoded['detail']) && is_string($decoded['detail'])) {
                 $this->detail = $decoded['detail'];
+            }
+            if (isset($decoded['actual_fee']) && is_string($decoded['actual_fee'])) {
+                $this->actualFee = $decoded['actual_fee'];
+            }
+            if (isset($decoded['max_fee']) && is_string($decoded['max_fee'])) {
+                $this->maxFee = $decoded['max_fee'];
+            }
+            if (isset($decoded['existing_withdrawal_id']) && is_string($decoded['existing_withdrawal_id'])) {
+                $this->existingWithdrawalId = $decoded['existing_withdrawal_id'];
+            }
+            if (isset($decoded['conflicting_fields']) && is_array($decoded['conflicting_fields'])) {
+                foreach ($decoded['conflicting_fields'] as $fieldName) {
+                    if (is_string($fieldName)) {
+                        $this->conflictingFields[] = $fieldName;
+                    }
+                }
             }
             if (isset($decoded['errors']) && is_array($decoded['errors'])) {
                 foreach ($decoded['errors'] as $err) {
@@ -240,6 +268,46 @@ class ApiException extends \RuntimeException
     public function detail()
     {
         return $this->detail;
+    }
+
+    /**
+     * Actual withdrawal fee returned on 409 withdrawal_fee_exceeded, or null.
+     *
+     * @return string|null
+     */
+    public function actualFee()
+    {
+        return $this->actualFee;
+    }
+
+    /**
+     * Caller max_fee ceiling returned on 409 withdrawal_fee_exceeded, or null.
+     *
+     * @return string|null
+     */
+    public function maxFee()
+    {
+        return $this->maxFee;
+    }
+
+    /**
+     * Existing withdrawal identifier returned on 409 withdrawal_idempotency_conflict, or null.
+     *
+     * @return string|null
+     */
+    public function existingWithdrawalId()
+    {
+        return $this->existingWithdrawalId;
+    }
+
+    /**
+     * Conflicting field names returned on 409 withdrawal_idempotency_conflict.
+     *
+     * @return string[]
+     */
+    public function conflictingFields()
+    {
+        return $this->conflictingFields;
     }
 
     private function summaryMessage()

@@ -84,6 +84,27 @@ Jeder Eintrag zeigt das Gesamtguthaben eines Coins summiert über alle Netzwerke
 
 ---
 
+## Katalog, Wechselkurse und Projekt-Zahlungsmethoden
+
+Rufen Sie vor dem Erstellen einer Rechnung den öffentlichen Asset-Katalog, aktuelle Kurse und die Checkout-Konfiguration eines Projekts ab:
+
+```php
+// Öffentlicher Asset- und Netzwerkkatalog — GET /v1/catalog (ohne API-Key und HMAC-Header)
+$catalog = $client->catalog()->get();
+
+// Aktuelle Krypto-zu-Fiat-Wechselkurse — GET /v1/rates (pk_- oder rk_-Schlüssel)
+$rates = $client->rates()->get(array(
+    'currency' => array('USDT', 'USDC'),
+    'fiat'     => array('USD', 'EUR'),
+));
+
+// Zahlungsmethoden und payment_window_seconds eines Projekts — GET /v1/projects/{project_id}/payment-methods (pk_-Schlüssel)
+$methods = $client->projects()->paymentMethods('prj_xxxxxxxxxxxx');
+echo $methods['payment_window_seconds'] . PHP_EOL;
+```
+
+---
+
 ## Rechnungen
 
 ### Fiat-denominierte Rechnung erstellen
@@ -250,20 +271,53 @@ $client->invoices()->simulatePayment('inv_xxxxxxxxxxxx', 'paid');
 
 ## Auszahlungen
 
+### Auszahlungsoptionen und Gebührenschätzung
+
+Prüfen Sie mit einem Payout-Schlüssel (`rk_test_...` oder `rk_live_...`) verfügbare Netzwerke, Mindestbeträge, Gebühren, Kontolimits und eine zustandslose Warm/Cold-Schätzung, bevor Sie eine Auszahlung auslösen:
+
+```php
+$options = $client->withdrawals()->options();
+// $options['items']: verfügbare/pausierte Netzwerke, min_amount, fee, cold_destination_fee
+// $options['limits']['whitelist_required']: ob die Adress-Whitelist aktiv ist
+
+$estimate = $client->withdrawals()->estimate(array(
+    'currency'            => 'USDT',
+    'network'             => 'TRC20',
+    'destination_address' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7',
+    'amount'              => '50.00',
+));
+// $estimate['fee'], $estimate['destination_state'] ("warm" | "cold" | "unknown"),
+// $estimate['total_debit'], $estimate['blockers']
+```
+
 ### Auszahlung erstellen
 
 ```php
-$wd = $client->withdrawals()->create(array(
-    'destination_address' => 'TRX...whitelisted...address',
-    'network'             => 'tron',
-    'currency'            => 'USDT',
-    'amount'              => '50.00',
-    'external_order_id'   => 'payout_2026_05_01_001',
-));
-echo $wd['withdrawal_id'];  // "wdr_..."
+use Paymos\Exception\ConflictException;
+
+try {
+    $wd = $client->withdrawals()->create(array(
+        'destination_address' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7',
+        'network'             => 'TRC20',
+        'currency'            => 'USDT',
+        'amount'              => '50.00',
+        'external_order_id'   => 'payout_2026_05_01_001',
+        'max_fee'             => '2.00', // optionale Gebührenobergrenze
+    ));
+    echo $wd['withdrawal_id'];  // "wdr_..."
+} catch (ConflictException $e) {
+    if ($e->errorCode() === 'withdrawal_fee_exceeded') {
+        // $e->actualFee(), $e->maxFee()
+    } elseif ($e->errorCode() === 'withdrawal_idempotency_conflict') {
+        // $e->existingWithdrawalId(), $e->conflictingFields()
+    }
+    throw $e;
+}
 ```
 
-Die Zieladresse muss bereits auf der Whitelist des Händlers stehen (`/balance`) — andernfalls antwortet der Server mit `403 whitelist_required`.
+Auszahlungen erfordern einen Payout-Schlüssel (`rk_test_...` oder `rk_live_...`). Ist die optionale Adress-Whitelist unter **Balance** (`/balance`) deaktiviert und für den Payout-Schlüssel eine IP-Allowlist hinterlegt, sind Auszahlungen an jede gültige Zieladresse möglich; sobald die Whitelist aktiviert ist, muss die Zieladresse vorab freigegeben sein, sonst antwortet der Server mit `403 whitelist_required`.
+
+Mit `max_fee` lehnt der Server die Auszahlung per `409 withdrawal_fee_exceeded` (`$e->actualFee()`, `$e->maxFee()`) ab, falls die aktuelle Gebühr darüber liegt. Ein erneuter Aufruf mit derselben `external_order_id` und identischen Parametern liefert HTTP `200` samt `Idempotent-Replayed: true`; abweichende Parameter werfen `ConflictException` (`409 withdrawal_idempotency_conflict`) mit `$e->existingWithdrawalId()` und `$e->conflictingFields()`.
 
 ### Abrufen / stornieren / simulieren
 
@@ -278,6 +332,8 @@ $client->withdrawals()->simulateCompletion('wdr_xxxxxxxxxxxx');
 
 ### Auszahlungen auflisten
 
+Listeneinträge enthalten nach dem Broadcast zusätzlich die optionalen Felder `tx_hash` und `explorer_url`:
+
 ```php
 $page = $client->withdrawals()->listPage(array(
     'status' => array('created', 'pending_review'),
@@ -285,7 +341,7 @@ $page = $client->withdrawals()->listPage(array(
 ));
 
 foreach ($client->withdrawals()->iterate(array('status' => array('completed')), 10) as $withdrawal) {
-    echo $withdrawal['withdrawal_id'] . PHP_EOL;
+    echo $withdrawal['withdrawal_id'] . ' ' . ($withdrawal['tx_hash'] ?? '') . ' ' . ($withdrawal['explorer_url'] ?? '') . PHP_EOL;
 }
 ```
 
@@ -361,7 +417,7 @@ $client->paymentChannels()->simulateDeposit('pc_xxxxxxxxxxxx', array(
 
 ## Idempotenz
 
-`invoices.create` und `withdrawals.create` verwenden das `external_order_id`-Feld der Anfrage als Idempotenzschlüssel; `paymentChannels.create` nutzt (`project_id`, `external_id`) auf dieselbe Weise. Ein erneuter Aufruf desselben Endpunkts mit derselben `external_order_id` liefert die bestehende Ressource zurück, statt ein Duplikat anzulegen. Nutzen Sie `IdempotencyKey::externalOrderId('prefix')`, um einen UUID-v4-basierten Schlüssel zu erzeugen:
+`invoices.create` und `withdrawals.create` verwenden das `external_order_id`-Feld der Anfrage als Idempotenzschlüssel; `paymentChannels.create` nutzt (`project_id`, `external_id`) auf dieselbe Weise. Ein erneuter Aufruf von `withdrawals.create` mit derselben `external_order_id` und identischen Parametern liefert HTTP `200` mit `Idempotent-Replayed: true` und der vorhandenen Auszahlung; bei abweichenden Parametern wirft das SDK `ConflictException` (`409 withdrawal_idempotency_conflict`) mit `$e->existingWithdrawalId()` und `$e->conflictingFields()`. Nutzen Sie `IdempotencyKey::externalOrderId('prefix')`, um einen UUID-v4-basierten Schlüssel zu erzeugen:
 
 ```php
 use Paymos\IdempotencyKey;

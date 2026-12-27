@@ -84,6 +84,27 @@ Her kayıt, tek bir token'ın tüm ağlardaki toplam bakiyesini gösterir — ü
 
 ---
 
+## Katalog, kurlar ve proje ödeme yöntemleri
+
+Fatura oluşturmadan önce herkese açık varlık kataloğunu, güncel kurları ve projenin ödeme yapılandırmasını sorgulayabilirsiniz:
+
+```php
+// Herkese açık varlık ve ağ kataloğu — GET /v1/catalog (API anahtarı ve HMAC başlığı olmadan)
+$catalog = $client->catalog()->get();
+
+// Güncel kripto-itibari para kurları — GET /v1/rates (pk_ veya rk_ anahtarı)
+$rates = $client->rates()->get(array(
+    'currency' => array('USDT', 'USDC'),
+    'fiat'     => array('USD', 'EUR'),
+));
+
+// Proje ödeme yöntemleri ve payment_window_seconds — GET /v1/projects/{project_id}/payment-methods (pk_ anahtarı)
+$methods = $client->projects()->paymentMethods('prj_xxxxxxxxxxxx');
+echo $methods['payment_window_seconds'] . PHP_EOL;
+```
+
+---
+
 ## Faturalar
 
 ### İtibari para (fiat) cinsinden fatura oluşturma
@@ -250,20 +271,53 @@ $client->invoices()->simulatePayment('inv_xxxxxxxxxxxx', 'paid');
 
 ## Çekimler
 
+### Seçenekler ve komisyon tahmini
+
+Çekim başlatmadan önce bir Ödeme Çıkışı (*Payout*) anahtarıyla (`rk_test_...` veya `rk_live_...`) uygun ağları, alt limitleri, komisyonları, hesap limitlerini ve durumsuz `warm`/`cold` adres tahminini sorgulayın:
+
+```php
+$options = $client->withdrawals()->options();
+// $options['items']: kullanılabilir/duraklatılmış ağlar, min_amount, fee, cold_destination_fee
+// $options['limits']['whitelist_required']: adres beyaz listesinin açık olup olmadığı
+
+$estimate = $client->withdrawals()->estimate(array(
+    'currency'            => 'USDT',
+    'network'             => 'TRC20',
+    'destination_address' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7',
+    'amount'              => '50.00',
+));
+// $estimate['fee'], $estimate['destination_state'] ("warm" | "cold" | "unknown"),
+// $estimate['total_debit'], $estimate['blockers']
+```
+
 ### Çekim oluşturma
 
 ```php
-$wd = $client->withdrawals()->create(array(
-    'destination_address' => 'TRX...whitelisted...address',
-    'network'             => 'tron',
-    'currency'            => 'USDT',
-    'amount'              => '50.00',
-    'external_order_id'   => 'payout_2026_05_01_001',
-));
-echo $wd['withdrawal_id'];  // "wdr_..."
+use Paymos\Exception\ConflictException;
+
+try {
+    $wd = $client->withdrawals()->create(array(
+        'destination_address' => 'TLa2f6VPqDgRE67v1736s7bJ8Ray5wYjU7',
+        'network'             => 'TRC20',
+        'currency'            => 'USDT',
+        'amount'              => '50.00',
+        'external_order_id'   => 'payout_2026_05_01_001',
+        'max_fee'             => '2.00', // isteğe bağlı komisyon tavanı
+    ));
+    echo $wd['withdrawal_id'];  // "wdr_..."
+} catch (ConflictException $e) {
+    if ($e->errorCode() === 'withdrawal_fee_exceeded') {
+        // $e->actualFee(), $e->maxFee()
+    } elseif ($e->errorCode() === 'withdrawal_idempotency_conflict') {
+        // $e->existingWithdrawalId(), $e->conflictingFields()
+    }
+    throw $e;
+}
 ```
 
-Hedef adres halihazırda üye iş yerinin beyaz listesinde (`/balance`) yer almalıdır — aksi hâlde sunucu `403 whitelist_required` döndürür.
+Çekimler için Payout anahtarı (`rk_test_...` veya `rk_live_...`) gerekir. **Bakiye** (`/balance`) altındaki isteğe bağlı çekim beyaz listesi kapalıyken ve Payout anahtarında IP izin listesi tanımlıysa geçerli herhangi bir adrese çekim yapabilirsiniz; beyaz liste açıldığında hedef adresin önceden eklenmiş olması gerekir, aksi hâlde sunucu `403 whitelist_required` döndürür.
+
+İsteğe bağlı `max_fee`, canlı ağ komisyonu tavanınızı aşarsa işlemi `409 withdrawal_fee_exceeded` (`$e->actualFee()`, `$e->maxFee()`) ile reddeder. Aynı `external_order_id` ve birebir aynı parametrelerle yapılan tekrar çağrı HTTP `200` ile `Idempotent-Replayed: true` döndürür; farklı parametrelerle tekrarlandığında `ConflictException` (`409 withdrawal_idempotency_conflict`) fırlatılır ve `$e->existingWithdrawalId()` ile `$e->conflictingFields()` alanlarını verir.
 
 ### Sorgulama / iptal / simülasyon
 
@@ -278,6 +332,8 @@ $client->withdrawals()->simulateCompletion('wdr_xxxxxxxxxxxx');
 
 ### Çekimleri listeleme
 
+İşlem ağa yayınlandıktan sonra liste öğeleri isteğe bağlı `tx_hash` ve `explorer_url` alanlarını da içerir:
+
 ```php
 $page = $client->withdrawals()->listPage(array(
     'status' => array('created', 'pending_review'),
@@ -285,7 +341,7 @@ $page = $client->withdrawals()->listPage(array(
 ));
 
 foreach ($client->withdrawals()->iterate(array('status' => array('completed')), 10) as $withdrawal) {
-    echo $withdrawal['withdrawal_id'] . PHP_EOL;
+    echo $withdrawal['withdrawal_id'] . ' ' . ($withdrawal['tx_hash'] ?? '') . ' ' . ($withdrawal['explorer_url'] ?? '') . PHP_EOL;
 }
 ```
 
@@ -361,7 +417,7 @@ $client->paymentChannels()->simulateDeposit('pc_xxxxxxxxxxxx', array(
 
 ## Idempotency
 
-`invoices.create` ve `withdrawals.create` istekteki `external_order_id` alanını idempotency anahtarı olarak kullanır; `paymentChannels.create` ise aynı şekilde (`project_id`, `external_id`) çiftini kullanır. Aynı uç noktayı aynı `external_order_id` ile yeniden çağırmak kopya oluşturmak yerine mevcut kaynağı döndürür. UUID-v4 tabanlı bir anahtar üretmek için `IdempotencyKey::externalOrderId('prefix')` kullanın:
+`invoices.create` ve `withdrawals.create` istekteki `external_order_id` alanını idempotency anahtarı olarak kullanır; `paymentChannels.create` ise aynı şekilde (`project_id`, `external_id`) çiftini kullanır. `withdrawals.create` çağrısını aynı `external_order_id` ve birebir aynı parametrelerle yinelemek HTTP `200`, `Idempotent-Replayed: true` başlığı ve mevcut çekimi döndürür; parametreler uyuşmazsa `ConflictException` (`409 withdrawal_idempotency_conflict`, `$e->existingWithdrawalId()` ve `$e->conflictingFields()`) fırlatılır. UUID-v4 tabanlı bir anahtar üretmek için `IdempotencyKey::externalOrderId('prefix')` kullanın:
 
 ```php
 use Paymos\IdempotencyKey;
