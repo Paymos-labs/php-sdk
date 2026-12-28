@@ -25,6 +25,7 @@ $tests = array(
     __DIR__ . '/Plugin/InvoiceRenewalTest.php',
     __DIR__ . '/Plugin/InvoiceReplacementTest.php',
     __DIR__ . '/Plugin/AmountGuardTest.php',
+    __DIR__ . '/Plugin/EnvironmentGuardTest.php',
     __DIR__ . '/Plugin/CredentialSetTest.php',
     __DIR__ . '/Plugin/InvoiceReverseVerifierTest.php',
     __DIR__ . '/Plugin/WordPressOrderLockTest.php',

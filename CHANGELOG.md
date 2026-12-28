@@ -8,6 +8,10 @@ The public release history also lives at [paymos.io/changelog](https://paymos.io
 
 ## [Unreleased]
 
+## [1.14.1] - 2026-12-28
+
+- security(plugins): enforce active-environment isolation and strict boolean is_test across 26 packages
+
 ## [1.14.0] - 2026-12-27
 
 - feat(merchant-api): add discovery, rates, payout estimate/controls, project payment window, SDK/MCP/docs/Elsa parity
