@@ -40,7 +40,7 @@ final class ClientConfig
     {
         $this->apiKey = $this->requireNonEmptyString($apiKey, 'apiKey');
         $this->apiSecret = $this->requireNonEmptyString($apiSecret, 'apiSecret');
-        $this->baseUrl = rtrim($this->requireNonEmptyString($baseUrl, 'baseUrl'), '/');
+        $this->baseUrl = $this->validateBaseUrl($this->requireNonEmptyString($baseUrl, 'baseUrl'));
         $this->timeoutSeconds = (int) $timeoutSeconds;
 
         if ($this->timeoutSeconds <= 0) {
@@ -85,6 +85,88 @@ final class ClientConfig
         }
 
         return $value;
+    }
+
+    /**
+     * Validates that the base URL is an HTTPS origin (or loopback HTTP for local tests)
+     * without userinfo, non-root path, query, fragment, or percent-encoded authority.
+     * Mirrors the canonical Rust SDK's validate_base_url.
+     *
+     * @param string $value
+     * @return string
+     */
+    private function validateBaseUrl($value)
+    {
+        if (preg_match('/[\x00-\x20\x7F%?#@\\\\]/', $value) === 1) {
+            throw new \InvalidArgumentException(
+                'baseUrl must contain only scheme and authority without userinfo, query, fragment, or percent-encoding.'
+            );
+        }
+
+        if (preg_match('#\Ahttps?://#i', $value) !== 1) {
+            throw new \InvalidArgumentException(
+                'baseUrl must use HTTPS (HTTP is allowed only for loopback tests).'
+            );
+        }
+
+        $schemeSeparator = strpos($value, '://');
+        if ($schemeSeparator === false) {
+            throw new \InvalidArgumentException('baseUrl must contain only scheme and authority.');
+        }
+
+        $rest = substr($value, $schemeSeparator + 3);
+        $slashPos = strpos($rest, '/');
+        $rawAuthority = $slashPos === false ? $rest : substr($rest, 0, $slashPos);
+        $rawPath = $slashPos === false ? '' : substr($rest, $slashPos);
+
+        if ($rawAuthority === '' || substr($rawAuthority, -1) === ':') {
+            throw new \InvalidArgumentException('baseUrl must contain a non-empty host.');
+        }
+        if ($rawPath !== '' && $rawPath !== '/') {
+            throw new \InvalidArgumentException('baseUrl must contain only scheme and authority without a path.');
+        }
+
+        $parts = parse_url($value);
+        if (!is_array($parts)
+            || !isset($parts['scheme'], $parts['host'])
+            || trim((string) $parts['host']) === ''
+            || isset($parts['user'])
+            || isset($parts['pass'])
+            || isset($parts['query'])
+            || isset($parts['fragment'])) {
+            throw new \InvalidArgumentException('baseUrl must contain only scheme and authority.');
+        }
+
+        $parsedPath = isset($parts['path']) ? (string) $parts['path'] : '';
+        if ($parsedPath !== '' && $parsedPath !== '/') {
+            throw new \InvalidArgumentException('baseUrl must contain only scheme and authority without a path.');
+        }
+
+        if (isset($parts['port']) && ((int) $parts['port'] < 1 || (int) $parts['port'] > 65535)) {
+            throw new \InvalidArgumentException('baseUrl port must be between 1 and 65535.');
+        }
+
+        $scheme = strtolower((string) $parts['scheme']);
+        $host = strtolower((string) $parts['host']);
+        $bareHost = ($host[0] === '[' && substr($host, -1) === ']') ? substr($host, 1, -1) : $host;
+        if ($bareHost === '') {
+            throw new \InvalidArgumentException('baseUrl must contain a non-empty host.');
+        }
+        if ($host[0] === '[' && filter_var($bareHost, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            throw new \InvalidArgumentException('baseUrl IPv6 host is invalid.');
+        }
+
+        $loopback = $bareHost === 'localhost'
+            || $bareHost === '127.0.0.1'
+            || $bareHost === '::1';
+
+        if ($scheme !== 'https' && !($scheme === 'http' && $loopback)) {
+            throw new \InvalidArgumentException(
+                'baseUrl must use HTTPS (HTTP is allowed only for loopback tests).'
+            );
+        }
+
+        return substr($value, -1) === '/' ? substr($value, 0, -1) : $value;
     }
 }
 

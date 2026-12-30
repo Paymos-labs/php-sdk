@@ -294,3 +294,43 @@ function test_refunds_iterator_and_storage_hydrators_fail_closed_without_php_war
     }
     assertSameValue(array(), $warnings, 'No PHP warnings may be emitted when rejecting malformed refund pages or storage payloads.');
 }
+
+function test_refunds_reject_empty_or_whitespace_ids_before_http()
+{
+    $client = refund_test_client(array(), $transport);
+    foreach (array('', '   ', "\t\n") as $blank) {
+        foreach (array(
+            static function () use ($client, $blank) { $client->refunds()->get($blank); },
+            static function () use ($client, $blank) { $client->refunds()->simulate($blank, 'completed'); },
+        ) as $call) {
+            $threw = false;
+            try {
+                $call();
+            } catch (InvalidArgumentException $error) {
+                $threw = true;
+            }
+            assertTrueValue($threw, 'Refund ID methods must reject empty or whitespace IDs locally.');
+        }
+    }
+    assertSameValue(array(), $transport->requests(), 'Empty refund ID must fail before HTTP.');
+}
+
+function test_refunds_reject_dot_segment_ids_before_http()
+{
+    $client = refund_test_client(array(), $transport);
+    foreach (array('.', '..', ' . ', ' .. ', "\t..\n") as $dotId) {
+        foreach (array(
+            static function () use ($client, $dotId) { $client->refunds()->get($dotId); },
+            static function () use ($client, $dotId) { $client->refunds()->simulate($dotId, 'completed'); },
+        ) as $call) {
+            $threw = false;
+            try {
+                $call();
+            } catch (InvalidArgumentException $error) {
+                $threw = true;
+            }
+            assertTrueValue($threw, 'Refund ID methods must reject dot-segment IDs locally.');
+        }
+    }
+    assertSameValue(array(), $transport->requests(), 'Dot-segment refund ID must fail before HTTP.');
+}

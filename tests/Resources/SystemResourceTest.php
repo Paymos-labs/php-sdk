@@ -18,5 +18,15 @@ function test_system_time_uses_the_v1_time_route()
 
     $result = $client->system()->time();
     assertSameValue(1700000000, $result['server_time'], 'System time must decode server_time.');
-    assertSameValue('https://api.paymos.io/v1/time', $transport->requests()[0]['url'], 'System time must use /v1/time.');
+    $request = $transport->requests()[0];
+    assertSameValue('https://api.paymos.io/v1/time', $request['url'], 'System time must use /v1/time.');
+    assertFalseValue(
+        array_key_exists('Authorization', $request['headers']),
+        'GET /v1/time must be sent anonymously without Authorization header.'
+    );
+    assertFalseValue(
+        array_key_exists('X-Request-Timestamp', $request['headers']),
+        'GET /v1/time must be sent anonymously without X-Request-Timestamp header.'
+    );
+    assertSameValue('application/json', $request['headers']['Accept'], 'GET /v1/time must keep Accept header.');
 }

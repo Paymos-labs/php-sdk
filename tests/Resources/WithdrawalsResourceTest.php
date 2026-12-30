@@ -96,3 +96,32 @@ function test_withdrawals_iterator_follows_cursor_without_changing_filters()
         'Next iterator request must add the RFC 3986 encoded cursor and preserve filters.'
     );
 }
+
+function test_withdrawals_reject_empty_or_whitespace_ids_before_http()
+{
+    $transport = new MockTransport(array());
+    $client = new Client(
+        new ClientConfig('rk_test_key', 'sk_test_secret', 'https://api.paymos.io', 30),
+        $transport,
+        static function () { return 1709000000; }
+    );
+
+    foreach (array('', '   ', "\t\n") as $blank) {
+        $calls = array(
+            static function () use ($client, $blank) { $client->withdrawals()->get($blank); },
+            static function () use ($client, $blank) { $client->withdrawals()->cancel($blank, 'reason'); },
+            static function () use ($client, $blank) { $client->withdrawals()->simulateCompletion($blank); },
+        );
+        foreach ($calls as $call) {
+            $threw = false;
+            try {
+                $call();
+            } catch (\InvalidArgumentException $e) {
+                $threw = true;
+            }
+            assertTrueValue($threw, 'Withdrawal ID methods must reject empty or whitespace IDs locally.');
+        }
+    }
+
+    assertSameValue(array(), $transport->requests(), 'Empty withdrawal ID must fail before any HTTP request.');
+}

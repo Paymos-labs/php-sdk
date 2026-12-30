@@ -45,7 +45,15 @@ final class PaymentChannelDeposits extends BaseResource
      */
     public function get($depositId)
     {
-        return $this->requestJson('GET', self::PATH . '/' . rawurlencode((string) $depositId), null);
+        if (!is_string($depositId) || trim($depositId) === '') {
+            throw new \InvalidArgumentException('depositId must be a non-empty string.');
+        }
+        $trimmed = trim($depositId);
+        if ($trimmed === '.' || $trimmed === '..') {
+            throw new \InvalidArgumentException('depositId must not be a dot path segment.');
+        }
+
+        return $this->requestJson('GET', self::PATH . '/' . rawurlencode($depositId), null);
     }
 
     /**

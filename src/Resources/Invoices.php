@@ -58,7 +58,7 @@ final class Invoices extends BaseResource
      */
     public function get($invoiceId)
     {
-        return $this->requestJson('GET', self::PATH . '/' . rawurlencode((string) $invoiceId), null);
+        return $this->requestJson('GET', self::PATH . '/' . self::encodeRequiredId($invoiceId, 'invoiceId'), null);
     }
 
     /**
@@ -136,13 +136,14 @@ final class Invoices extends BaseResource
      */
     public function cancel($invoiceId, $reason)
     {
+        $encodedId = self::encodeRequiredId($invoiceId, 'invoiceId');
         if (!is_string($reason) || trim($reason) === '') {
             throw new \InvalidArgumentException('Invoice cancel requires a non-empty reason.');
         }
 
         return $this->requestJson(
             'POST',
-            self::PATH . '/' . rawurlencode((string) $invoiceId) . '/cancel',
+            self::PATH . '/' . $encodedId . '/cancel',
             array('reason' => $reason)
         );
     }
@@ -157,13 +158,14 @@ final class Invoices extends BaseResource
      */
     public function confirmPayment($invoiceId, $currency, $network)
     {
+        $encodedId = self::encodeRequiredId($invoiceId, 'invoiceId');
         if (!is_string($currency) || trim($currency) === '' || !is_string($network) || trim($network) === '') {
             throw new \InvalidArgumentException('currency and network must be non-empty strings.');
         }
 
         return $this->requestJson(
             'POST',
-            self::PATH . '/' . rawurlencode((string) $invoiceId) . '/confirm-payment',
+            self::PATH . '/' . $encodedId . '/confirm-payment',
             array('currency' => $currency, 'network' => $network)
         );
     }
@@ -186,6 +188,7 @@ final class Invoices extends BaseResource
      */
     public function simulatePayment($invoiceId, $stage)
     {
+        $encodedId = self::encodeRequiredId($invoiceId, 'invoiceId');
         if (!is_string($stage) || !in_array($stage, self::SIMULATE_STAGES, true)) {
             throw new \InvalidArgumentException(
                 'Invoice simulatePayment stage must be one of: '
@@ -195,8 +198,26 @@ final class Invoices extends BaseResource
 
         return $this->requestJson(
             'POST',
-            self::SANDBOX_PATH . '/' . rawurlencode((string) $invoiceId) . '/simulate-payment',
+            self::SANDBOX_PATH . '/' . $encodedId . '/simulate-payment',
             array('stage' => $stage)
         );
+    }
+
+    /**
+     * @param mixed $id
+     * @param string $name
+     * @return string
+     */
+    private static function encodeRequiredId($id, string $name): string
+    {
+        if (!is_string($id) || trim($id) === '') {
+            throw new \InvalidArgumentException($name . ' must be a non-empty string.');
+        }
+        $trimmed = trim($id);
+        if ($trimmed === '.' || $trimmed === '..') {
+            throw new \InvalidArgumentException($name . ' must not be a dot path segment.');
+        }
+
+        return rawurlencode($id);
     }
 }

@@ -362,3 +362,78 @@ function test_invoices_list_all_rejects_non_adjacent_cursor_cycle()
     assertTrueValue($threw, 'Invoices::listAll must reject A -> B -> A cursor cycles.');
     assertSameValue(3, count($transport->requests()), 'Cursor cycle must fail before re-requesting repeated cursor.');
 }
+
+function test_invoices_reject_empty_or_whitespace_ids_before_http()
+{
+    $transport = new MockTransport(array());
+    $client = new Client(
+        new ClientConfig('pk_test_key', 'sk_test_secret', 'https://api.paymos.io', 30),
+        $transport,
+        static function () { return 1709000000; }
+    );
+
+    foreach (array('', '   ', "\t\n") as $blank) {
+        $calls = array(
+            static function () use ($client, $blank) { $client->invoices()->get($blank); },
+            static function () use ($client, $blank) { $client->invoices()->cancel($blank, 'reason'); },
+            static function () use ($client, $blank) { $client->invoices()->confirmPayment($blank, 'USDT', 'TRC20'); },
+            static function () use ($client, $blank) { $client->invoices()->simulatePayment($blank, 'paid'); },
+        );
+        foreach ($calls as $call) {
+            $threw = false;
+            try {
+                $call();
+            } catch (\InvalidArgumentException $e) {
+                $threw = true;
+            }
+            assertTrueValue($threw, 'Invoice ID methods must reject empty or whitespace IDs locally.');
+        }
+    }
+
+    assertSameValue(array(), $transport->requests(), 'Empty invoice ID must fail before any HTTP request.');
+}
+
+function test_resources_reject_dot_segment_ids_before_http()
+{
+    $transport = new MockTransport(array());
+    $client = new Client(
+        new ClientConfig('pk_test_key', 'sk_test_secret', 'https://api.paymos.io', 30),
+        $transport,
+        static function () { return 1709000000; }
+    );
+
+    foreach (array('.', '..', ' . ', ' .. ', "\t..\n") as $dotId) {
+        $calls = array(
+            static function () use ($client, $dotId) { $client->invoices()->get($dotId); },
+            static function () use ($client, $dotId) { $client->invoices()->cancel($dotId, 'reason'); },
+            static function () use ($client, $dotId) { $client->invoices()->confirmPayment($dotId, 'USDT', 'TRC20'); },
+            static function () use ($client, $dotId) { $client->invoices()->simulatePayment($dotId, 'paid'); },
+            static function () use ($client, $dotId) { $client->withdrawals()->get($dotId); },
+            static function () use ($client, $dotId) { $client->withdrawals()->cancel($dotId, 'reason'); },
+            static function () use ($client, $dotId) { $client->withdrawals()->simulateCompletion($dotId); },
+            static function () use ($client, $dotId) { $client->paymentChannels()->get($dotId); },
+            static function () use ($client, $dotId) { $client->paymentChannels()->block($dotId); },
+            static function () use ($client, $dotId) { $client->paymentChannels()->unblock($dotId); },
+            static function () use ($client, $dotId) {
+                $client->paymentChannels()->simulateDeposit($dotId, array(
+                    'amount' => '10.00',
+                    'currency' => 'USDT',
+                    'network' => 'TRC20',
+                ));
+            },
+            static function () use ($client, $dotId) { $client->paymentChannelDeposits()->get($dotId); },
+            static function () use ($client, $dotId) { $client->projects()->paymentMethods($dotId); },
+        );
+        foreach ($calls as $call) {
+            $threw = false;
+            try {
+                $call();
+            } catch (\InvalidArgumentException $e) {
+                $threw = true;
+            }
+            assertTrueValue($threw, 'Resource ID methods must reject dot-segment IDs locally.');
+        }
+    }
+
+    assertSameValue(array(), $transport->requests(), 'Dot-segment resource ID must fail before any HTTP request.');
+}

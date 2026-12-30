@@ -46,7 +46,11 @@ final class PaymentChannels extends BaseResource
      */
     public function get($paymentChannelId)
     {
-        return $this->requestJson('GET', self::PATH . '/' . rawurlencode((string) $paymentChannelId), null);
+        return $this->requestJson(
+            'GET',
+            self::PATH . '/' . self::encodeRequiredId($paymentChannelId, 'paymentChannelId'),
+            null
+        );
     }
 
     /**
@@ -130,7 +134,7 @@ final class PaymentChannels extends BaseResource
     {
         return $this->requestJson(
             'POST',
-            self::PATH . '/' . rawurlencode((string) $paymentChannelId) . '/block',
+            self::PATH . '/' . self::encodeRequiredId($paymentChannelId, 'paymentChannelId') . '/block',
             null
         );
     }
@@ -145,7 +149,7 @@ final class PaymentChannels extends BaseResource
     {
         return $this->requestJson(
             'POST',
-            self::PATH . '/' . rawurlencode((string) $paymentChannelId) . '/unblock',
+            self::PATH . '/' . self::encodeRequiredId($paymentChannelId, 'paymentChannelId') . '/unblock',
             null
         );
     }
@@ -165,6 +169,7 @@ final class PaymentChannels extends BaseResource
      */
     public function simulateDeposit($paymentChannelId, array $payload)
     {
+        $encodedId = self::encodeRequiredId($paymentChannelId, 'paymentChannelId');
         foreach ($payload as $key => $_value) {
             if (!is_string($key) || !in_array($key, self::SIMULATE_FIELDS, true)) {
                 throw new \InvalidArgumentException(
@@ -195,8 +200,26 @@ final class PaymentChannels extends BaseResource
 
         return $this->requestJson(
             'POST',
-            self::SANDBOX_PATH . '/' . rawurlencode((string) $paymentChannelId) . '/simulate-deposit',
+            self::SANDBOX_PATH . '/' . $encodedId . '/simulate-deposit',
             $body
         );
+    }
+
+    /**
+     * @param mixed $id
+     * @param string $name
+     * @return string
+     */
+    private static function encodeRequiredId($id, string $name): string
+    {
+        if (!is_string($id) || trim($id) === '') {
+            throw new \InvalidArgumentException($name . ' must be a non-empty string.');
+        }
+        $trimmed = trim($id);
+        if ($trimmed === '.' || $trimmed === '..') {
+            throw new \InvalidArgumentException($name . ' must not be a dot path segment.');
+        }
+
+        return rawurlencode($id);
     }
 }

@@ -436,3 +436,35 @@ function test_payment_channel_deposits_expose_no_iterator()
         'The feed reader is readPage() — the name itself says this is not a list.'
     );
 }
+
+function test_payment_channels_and_deposits_reject_empty_or_whitespace_ids_before_http()
+{
+    list($client, $transport) = paymos_pc_client(array());
+
+    foreach (array('', '   ', "\t\n") as $blank) {
+        $calls = array(
+            static function () use ($client, $blank) { $client->paymentChannels()->get($blank); },
+            static function () use ($client, $blank) { $client->paymentChannels()->block($blank); },
+            static function () use ($client, $blank) { $client->paymentChannels()->unblock($blank); },
+            static function () use ($client, $blank) {
+                $client->paymentChannels()->simulateDeposit($blank, array(
+                    'amount' => '10.00',
+                    'currency' => 'USDT',
+                    'network' => 'TRC20',
+                ));
+            },
+            static function () use ($client, $blank) { $client->paymentChannelDeposits()->get($blank); },
+        );
+        foreach ($calls as $call) {
+            $threw = false;
+            try {
+                $call();
+            } catch (\InvalidArgumentException $e) {
+                $threw = true;
+            }
+            assertTrueValue($threw, 'Payment channel and deposit ID methods must reject empty or whitespace IDs locally.');
+        }
+    }
+
+    assertSameValue(array(), $transport->requests(), 'Empty channel or deposit ID must fail before HTTP.');
+}

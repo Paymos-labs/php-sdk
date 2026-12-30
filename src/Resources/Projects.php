@@ -17,8 +17,12 @@ final class Projects extends BaseResource
      */
     public function paymentMethods(string $projectId): array
     {
-        if (trim($projectId) === '') {
+        $trimmed = trim($projectId);
+        if ($trimmed === '') {
             throw new \InvalidArgumentException('projectId must be a non-empty string.');
+        }
+        if ($trimmed === '.' || $trimmed === '..') {
+            throw new \InvalidArgumentException('projectId must not be a dot path segment.');
         }
 
         return $this->requestJson(

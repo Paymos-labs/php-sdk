@@ -6,9 +6,13 @@ namespace Paymos\Resources;
 
 final class System extends BaseResource
 {
-    /** @return array{server_time: int} */
+    /**
+     * Fetch server time anonymously (no Authorization or X-Request-Timestamp headers).
+     *
+     * @return array{server_time: int}
+     */
     public function time()
     {
-        return $this->requestJson('GET', '/v1/time', null);
+        return $this->requestJson('GET', '/v1/time', null, '', false);
     }
 }

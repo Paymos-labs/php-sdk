@@ -259,7 +259,7 @@ final class RefundCopy
         $value = strtolower(str_replace('_', '-', trim($locale)));
         if (
             $value === 'zh-hant'
-            || str_starts_with($value, 'zh-hant-')
+            || strpos($value, 'zh-hant-') === 0
             || $value === 'zh-tw'
             || $value === 'zh-hk'
             || $value === 'zh-mo'

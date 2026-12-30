@@ -87,7 +87,7 @@ final class Withdrawals extends BaseResource
      */
     public function get($withdrawalId)
     {
-        return $this->requestJson('GET', self::PATH . '/' . rawurlencode((string) $withdrawalId), null);
+        return $this->requestJson('GET', self::PATH . '/' . self::encodeRequiredId($withdrawalId, 'withdrawalId'), null);
     }
 
     /**
@@ -159,13 +159,14 @@ final class Withdrawals extends BaseResource
      */
     public function cancel($withdrawalId, $reason)
     {
+        $encodedId = self::encodeRequiredId($withdrawalId, 'withdrawalId');
         if (!is_string($reason) || trim($reason) === '') {
             throw new \InvalidArgumentException('Withdrawal cancel requires a non-empty reason.');
         }
 
         return $this->requestJson(
             'POST',
-            self::PATH . '/' . rawurlencode((string) $withdrawalId) . '/cancel',
+            self::PATH . '/' . $encodedId . '/cancel',
             array('reason' => $reason)
         );
     }
@@ -175,6 +176,28 @@ final class Withdrawals extends BaseResource
      */
     public function simulateCompletion($withdrawalId)
     {
-        return $this->requestJson('POST', self::SANDBOX_PATH . '/' . rawurlencode((string) $withdrawalId) . '/simulate-completion', null);
+        return $this->requestJson(
+            'POST',
+            self::SANDBOX_PATH . '/' . self::encodeRequiredId($withdrawalId, 'withdrawalId') . '/simulate-completion',
+            null
+        );
+    }
+
+    /**
+     * @param mixed $id
+     * @param string $name
+     * @return string
+     */
+    private static function encodeRequiredId($id, string $name): string
+    {
+        if (!is_string($id) || trim($id) === '') {
+            throw new \InvalidArgumentException($name . ' must be a non-empty string.');
+        }
+        $trimmed = trim($id);
+        if ($trimmed === '.' || $trimmed === '..') {
+            throw new \InvalidArgumentException($name . ' must not be a dot path segment.');
+        }
+
+        return rawurlencode($id);
     }
 }

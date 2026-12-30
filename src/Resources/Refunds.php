@@ -36,14 +36,26 @@ final class Refunds extends BaseResource
 
     public function get(string $refundId): array
     {
+        $trimmed = trim($refundId);
+        if ($trimmed === '') {
+            throw new \InvalidArgumentException('refundId must be a non-empty string.');
+        }
+        if ($trimmed === '.' || $trimmed === '..') {
+            throw new \InvalidArgumentException('refundId must not be a dot path segment.');
+        }
+
         return $this->requestJson('GET', self::PATH . '/' . rawurlencode($refundId));
     }
 
     /** Simulate a terminal Sandbox outcome using the same scoped Payment credential. */
     public function simulate(string $refundId, string $status): array
     {
-        if (trim($refundId) === '' || !in_array($status, array('completed', 'failed', 'cancelled'), true)) {
+        $trimmed = trim($refundId);
+        if ($trimmed === '' || !in_array($status, array('completed', 'failed', 'cancelled'), true)) {
             throw new \InvalidArgumentException('A refund ID and terminal simulation status are required.');
+        }
+        if ($trimmed === '.' || $trimmed === '..') {
+            throw new \InvalidArgumentException('refundId must not be a dot path segment.');
         }
         return $this->requestJson('POST', '/v1/sandbox/refunds/' . rawurlencode($refundId) . '/simulate',
             array('status' => $status));
